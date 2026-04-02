@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>raycaster test</title>
+    <style>
+        body { margin: 0; }
+        #gameContainer {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #f0f0f0;
+            flex-direction: row;
+            position: relative;
+        }
+        .mainMenu {
+            display: block;
+            flex-direction: column;
+            align-items: center;
+        }
+        .menu {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+        }
+        canvas {
+            background-color: #fff;
+            border: 1px solid #000;
+        }
+	miniMapCanvas {
+            background-color: #fff;
+            border: 1px solid #000;
+	}
+	#announcement {
+            font-size: 40px;
+            position: absolute;
+            top: 150px;
+            left: 570px;
+	}
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="500" height="500" style="display:none;"></canvas>
+        <canvas id="miniMapCanvas" width="100" height="100" left="75px" top="100px" style="display:none;"></canvas>
+        <div id="announcement"></div>
+
+        <div id="mainMenu" class="mainMenu" align="center">
+	    <h2 id="title" align="center">raycaster test</h2>
+	    <div id="tips" align="center">WASD to move. Move mouse left and right to turn. Press M to switch between the top-down view and 3d view</div>
+            <button id="start" onclick="startGame()">Start</button>
+        </div>
+
+	<div id="pauseMenu" class="menu">
+	    <h2>Game Paused</h2>
+            <button onclick="resume()">Resume</button>
+	</div>
+
+	<div id="gameOver" class="menu">
+	    <h2>Game Over</h2>
+	</div>
+
+    </div>
+
+    <script>
+        const gameCanvas = document.getElementById("gameCanvas");
+        const ctx = gameCanvas.getContext("2d");
+        const miniMap = document.getElementById("miniMapCanvas");
+        const ctx2 = miniMap.getContext("2d");
+	const pauseMenu = document.getElementById("pauseMenu");
+	const player = { x: 300, y: 250, angle: -Math.PI / 2, dx: 0, dy: 0, dist: 0, resolution: 10, fov: 40, hp: 100, maxHp: 100, speed: 4, attackCooldownDuration: 500, damage: 10, enemiesKilled: 0 };
+	// resolution is the number of rays cast. fov is the angle in degrees
+	const walls = [
+	    { x: 0, y: 0, width: 20, height: 500 },
+	    { x: 0, y: 0, width: 600, height: 20 },
+	    { x: 0, y: 480, width: 600, height: 20 },
+	    { x: 480, y: 0, width: 20, height: 500 },
+	    { x: 200, y: 150, width: 20, height: 200 }
+	];
+	let threeDWalls = [];
+	// when casting a ray, the positions and distances of the walls are stored as objects in the array above
+	const ray = { x: player.x, y: player.y, width: 1, height: 1, angle: player.angle, dist: 1, hitWall: false, number: 0 };
+	const lines = [];
+	const sprites = {};
+        let stage = 1;
+	const wave = {};
+        const enemies = [];
+	const playerProjectiles = [];
+	const enemyProjectiles = [];
+	const particles = [];
+        const keys = { w: false, a: false, s: false, d: false };
+        let mouse = { x: 0, y: 0 };
+        let gameStarted = false;
+	let gamePaused = 0;
+	let timer = 120;
+	let mouseDown = false;
+	let view = 0;
+
+        function startGame() {
+            document.getElementById("mainMenu").style.display = "none";
+            document.getElementById("start").style.display = "none";
+            gameCanvas.style.display = "block";
+            gameStarted = true;
+	    requestAnimationFrame(gameLoop);
+        }
+
+        function gameLoop() {
+	    if (gameStarted == true) {
+		setTimeout(() => {
+		    if (gamePaused == 0 && player.hp > 0) {
+                    	requestAnimationFrame(gameLoop);
+		    }
+	    	    // player health check
+	    	    if (player.hp < 1) {
+			document.getElementById("announcement").innerText = 'Game Over';
+			setTimeout(() => {
+		    	    document.getElementById("announcement").innerText = '';
+		    	    gameCanvas.style.display = "none";
+		    	    document.getElementById("gameOver").style.display = "block";
+			}, 1500);
+	    	    }
+		}, 14);
+	    }
+            update();
+            //draw();
+	    // clear all 3d walls from the array before casting a ray
+	    threeDWalls.length = 0;
+	    lines.length = 0;
+	    ray.angle = player.angle - ((player.fov / 2) * (Math.PI / 180)) + (ray.number * (Math.PI / 180) * (player.fov / player.resolution));
+	    requestAnimationFrame(castRay);
+        }
+
+	function update() {
+	    player.dx = Math.cos(player.angle);
+	    player.dy = Math.sin(player.angle);
+	    player.dist = Math.sqrt(player.dx * player.dx + player.dy * player.dy);
+	    if (keys.w) {
+		player.x += player.dx * player.speed;
+		player.y += player.dy * player.speed;
+	    }
+	    if (keys.s) {
+		player.x -= player.dx * player.speed;
+		player.y -= player.dy * player.speed;
+	    }
+	    if (keys.a) {
+		player.x -= Math.cos(player.angle + (90 * Math.PI / 180)) * player.speed;
+		player.y -= Math.sin(player.angle + (90 * Math.PI / 180)) * player.speed;
+	    }
+	    if (keys.d) {
+		player.x -= Math.cos(player.angle - (90 * Math.PI / 180)) * player.speed;
+		player.y -= Math.sin(player.angle - (90 * Math.PI / 180)) * player.speed;
+	    }
+
+	    if (mouse.x > (gameCanvas.width / 2) + 100|| mouse.x < (gameCanvas.width / 2) - 100) {
+	    	player.angle -= (Math.PI / 12) * (((gameCanvas.width / 2) - mouse.x) / (gameCanvas.width / 2)) * 0.5;
+	    }
+
+	    walls.forEach(wall => {
+		if (player.x < wall.x + (wall.width / 2) && player.y >= wall.y && player.y <= wall.y + wall.height) {
+		    if (player.x + 10 >= wall.x) {
+			player.x = wall.x - 11;
+		    }
+		}
+		if (player.x > wall.x + (wall.width / 2) && player.y >= wall.y && player.y <= wall.y + wall.height) {
+		    if (player.x - 10 <= wall.x + wall.width) {
+			player.x = wall.x + wall.width + 11;
+		    }
+		}
+		if (player.y < wall.y + (wall.height / 2) && player.x >= wall.x && player.x <= wall.x + wall.width) {
+		    if (player.y + 10 >= wall.y) {
+			player.y = wall.y - 11;
+		    }
+		}
+		if (player.y > wall.y + (wall.height / 2) && player.x >= wall.x && player.x <= wall.x + wall.width) {
+		    if (player.y - 10 <= wall.y + wall.height) {
+			player.y = wall.y + wall.height + 11;
+		    }
+		}
+	    });
+
+	    if (view == 0) {
+		miniMap.style.display = "block";
+	    } else {
+		miniMap.style.display = "none";
+	    }
+
+	    //document.getElementById("announcement").innerText = threeDWalls.length;
+	}
+
+	function collisionDetection(x, y, width, height, targetX, targetY, targetWidth, targetHeight) {
+	    if (
+		x + (width / 2) > targetX
+		&& x - (width / 2) < targetX + targetWidth
+		&& y + (height / 2) > targetY
+		&& y - (height / 2) < targetY + targetHeight
+	    ) {
+		return true;
+	    } else {
+		return false;
+	    }
+	}
+
+	function castRay() {
+	    while (ray.number <= player.resolution) {
+	    	while (!ray.hitWall) {
+		    ray.x = player.x + (Math.cos(ray.angle) * ray.dist * ray.width);
+		    ray.y = player.y + (Math.sin(ray.angle) * ray.dist * ray.height);
+		    walls.forEach(wall => {
+		    	if (collisionDetection(ray.x, ray.y, ray.width, ray.height, wall.x, wall.y, wall.width, wall.height)) {
+			    ray.hitWall = true;
+		    	}
+		    });
+		    ray.dist++;
+	    	}
+		ray.hitWall = false;
+		threeDWalls.push({ x: ray.number, dist: Math.sqrt(Math.sqrt((ray.x - player.x) * (ray.x - player.x) + (ray.y - player.y) * (ray.y - player.y))) });
+		//lines.push({ x: ray.x, y: ray.y });
+		// i added lines to show the player's line of sight when in the top-down view, but it has the same problem as the 3d walls. the array that contains them gets cleared before generating new ones but the old ones still get drawn
+		ray.number++;
+		ray.angle = player.angle - ((player.fov / 2) * (Math.PI / 180)) + (ray.number * (Math.PI / 180) * (player.fov / player.resolution));
+		ray.dist = 1;
+	    }
+	    ray.number = 0;
+	    ray.dist = 1;
+	    draw();
+	}
+
+        function draw() {
+            ctx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+            ctx2.clearRect(0, 0, miniMap.width, miniMap.height);
+	    // the canvas is being cleared properly before drawing the next frame so that's not the problem
+
+	    if (view == 0) {
+	    	threeDWalls.forEach(wall => {
+	    	    ctx.strokeStyle = "gray";
+	    	    ctx.lineWidth = gameCanvas.width / player.resolution;
+	    	    ctx.moveTo((gameCanvas.width / player.resolution) * wall.x, 250 - (400 / wall.dist));
+	    	    ctx.lineTo((gameCanvas.width / player.resolution) * wall.x, 250 + (400 / wall.dist));
+	    	    ctx.stroke();
+		    ctx.lineWidth = 0;
+	    	});
+	    	threeDWalls.length = 0;
+		// the 3d walls array is cleared before raycasting and after drawing, but for some reason it continues to draw walls that are no longer in the array
+		// also, for some reason it gradually gets laggier the longer you are in the 3d view, but stops lagging when you switch to the top-down view. but when you switch back the 3d view, the lag picks up where it left off. this led me to think the 3d walls array isn't getting cleared properly, but when i have it display the length of the array with, it never goes higher than the player's resolution as it should
+		// i've had projects before where i used arrays of objects and drew them with canvas but i've never had this problem before and i can't figure out what's wrong
+
+	    	ctx2.fillStyle = "red";
+	    	ctx2.translate(player.x / 5, player.y / 5);
+	    	ctx2.rotate(player.angle);
+            	ctx2.fillRect(-2, -2, 4, 4);
+	    	ctx2.fillStyle = "blue";
+	    	ctx2.fillRect(8 / 5, -2, 2 / 5, 4);
+	    	ctx2.rotate(-player.angle);
+	    	ctx2.translate(-player.x / 5, -player.y / 5);
+
+	    	walls.forEach(wall => {
+		    ctx2.fillStyle = "grey";
+		    ctx2.fillRect(wall.x / 5, wall.y / 5, wall.width / 5, wall.height / 5);
+	    	});
+
+	    } else {
+	    	ctx.fillStyle = "red";
+	    	ctx.translate(player.x, player.y);
+	    	ctx.rotate(player.angle);
+            	ctx.fillRect(-10, -10, 20, 20);
+	    	ctx.fillStyle = "blue";
+	    	ctx.fillRect(8, -10, 2, 20);
+	    	ctx.rotate(-player.angle);
+	    	ctx.translate(-player.x, -player.y);
+
+	    	walls.forEach(wall => {
+		    ctx.fillStyle = "grey";
+		    ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+	    	});
+
+	    	lines.forEach(line => {
+		    ctx.strokeStyle = "blue";
+		    ctx.lineWidth = 4;
+		    ctx.moveTo(player.x, player.y);
+		    ctx.lineTo(line.x, line.y);
+		    ctx.stroke();
+	   	});
+	    	lines.length = 0;
+	    }
+
+	    //ctx.fillStyle = "blue";
+	    //ctx.beginPath();
+	    //ctx.arc(ray.x, ray.y, ray.width, 0, 2 * Math.PI);
+	    //ctx.fill();
+	}
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === 'w') keys.w = true;
+            if (e.key === 'a') keys.a = true;
+            if (e.key === 's') keys.s = true;
+            if (e.key === 'd') keys.d = true;
+	    if (e.key === 'e') {
+		//threeDWalls.splice(0);
+		//ray.number = 0;
+		//ray.dist = 1;
+		//ray.angle = player.angle - ((player.fov / 2) * (Math.PI / 180)) + (ray.number * (Math.PI / 180) * (player.fov / player.resolution));
+		//requestAnimationFrame(castRay);
+	    }
+	    if (e.key === 'm') {
+		view = 1 - view;
+	    }
+	    if (e.key === 'p') {
+		//document.getElementById("devTools").style.display = "block";
+	    }
+        });
+
+        document.addEventListener("keyup", (e) => {
+            if (e.key === 'w') keys.w = false;
+            if (e.key === 'a') keys.a = false;
+            if (e.key === 's') keys.s = false;
+            if (e.key === 'd') keys.d = false;
+        });
+
+        document.addEventListener("mousemove", (e) => {
+            const rect = gameCanvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+        });
+
+	document.addEventListener("mousedown", (e) => {
+	    if (e.button === 0) {
+		mouseDown = true;
+	    }
+	});
+
+	document.addEventListener("mouseup", (e) => {
+	    if (e.button === 0) {
+		mouseDown = false;
+	    }
+	});
+
+    </script>
+</body>
+</html>
