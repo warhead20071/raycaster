@@ -95,6 +95,7 @@
 	var timer = 120;
 	var mouseDown = false;
 	var view = 0;
+	var showLines = false;
 
     function startGame() {
         document.getElementById("mainMenu").style.display = "none";
@@ -214,7 +215,9 @@
 	    	}
 			ray.hitWall = false;
 			threeDWalls.push({ x: ray.number, dist: Math.sqrt(Math.sqrt((ray.x - player.x) * (ray.x - player.x) + (ray.y - player.y) * (ray.y - player.y))) });
-			//lines.push({ x: ray.x, y: ray.y });
+			if (showLines) {
+				lines.push({ x: ray.x, y: ray.y });
+			}
 			// i added lines to show the player's line of sight when in the top-down view, but it has the same problem as the 3d walls. the array that contains them gets cleared before generating new ones but the old ones still get drawn
 			ray.number++;
 			ray.angle = player.angle - ((player.fov / 2) * (Math.PI / 180)) + (ray.number * (Math.PI / 180) * (player.fov / player.resolution));
@@ -305,6 +308,7 @@
 			view = 1 - view;
 		}
 		if (e.key === 'p') {
+			showLines = !showLines;
 			//document.getElementById("devTools").style.display = "block";
     	}
     });
@@ -319,18 +323,18 @@
     document.addEventListener("mousemove", (e) => {
         const rect = gameCanvas.getBoundingClientRect();
         mouse.x = e.clientX - rect.left;
-         mouse.y = e.clientY - rect.top;
+        mouse.y = e.clientY - rect.top;
     });
 
 	document.addEventListener("mousedown", (e) => {
 	    if (e.button === 0) {
-		mouseDown = true;
+			mouseDown = true;
 	    }
 	});
 
 	document.addEventListener("mouseup", (e) => {
 	    if (e.button === 0) {
-		mouseDown = false;
+			mouseDown = false;
 	    }
 	});
 
